@@ -187,8 +187,6 @@ jobs:
     if: needs.prepare.outputs.ready == 'true'
     runs-on: ubuntu-latest
     environment: release
-    outputs:
-      release_url: ${{ steps.publish_release.outputs.release_url }}
     permissions:
       contents: write
     steps:
@@ -242,7 +240,6 @@ jobs:
           (cd dist && sha256sum ./*.apk ./*.zip | sed 's/  \.\//  /' > SHA256SUMS.txt)
 
       - name: Publish versioned release
-        id: publish_release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -265,54 +262,36 @@ jobs:
           fi
           printf "Trove %s for Windows x64 and Android arm64.\n\nSource commit: \`%s\`\nRelease tag: \`%s\`\n" \
             "$VERSION" "$SOURCE_COMMIT" "$TAG" > release-notes.md
-          release_url=$(gh release create "$TAG" dist/Trove-*.zip dist/Trove-*.apk dist/SHA256SUMS.txt \
-            --target "$GITHUB_SHA" --title "Trove $VERSION (g$SHORT)" --notes-file release-notes.md)
-          echo "release_url=$release_url" >> "$GITHUB_OUTPUT"
+          gh release create "$TAG" dist/Trove-*.zip dist/Trove-*.apk dist/SHA256SUMS.txt \
+            --target "$GITHUB_SHA" --title "Trove $VERSION (g$SHORT)" --notes-file release-notes.md
 
   notify:
-    needs: [prepare, windows, android, publish]
-    if: always() && github.repository == 'ltsj/trove-build' && github.ref == 'refs/heads/main'
+    needs: [prepare, publish]
+    if: needs.publish.result == 'success' && github.repository == 'ltsj/trove-build' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Send Telegram summary
+      - name: Send release files to Telegram
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ vars.TELEGRAM_CHAT_ID }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          SHORT: ${{ needs.prepare.outputs.short }}
-          COMMIT: ${{ needs.prepare.outputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
-          PREPARE_RESULT: ${{ needs.prepare.result }}
-          WINDOWS_RESULT: ${{ needs.windows.result }}
-          ANDROID_RESULT: ${{ needs.android.result }}
-          PUBLISH_RESULT: ${{ needs.publish.result }}
-          RELEASE_URL: ${{ needs.publish.outputs.release_url }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           : "${BOT_TOKEN:?Missing TELEGRAM_BOT_TOKEN}" "${CHAT_ID:?Missing TELEGRAM_CHAT_ID}"
-          status() {
-            case "$1" in
-              success) printf 'PASS' ;;
-              failure) printf 'FAIL' ;;
-              cancelled) printf 'CANCELLED' ;;
-              skipped) printf 'SKIPPED' ;;
-              *) printf '%s' "${1:-UNKNOWN}" ;;
-            esac
-          }
-          {
-            printf 'Trove %s%s\n' "${VERSION:-unknown}" "${SHORT:+ (g$SHORT)}"
-            printf 'Prepare: %s\n' "$(status "$PREPARE_RESULT")"
-            printf 'Windows x64: %s\n' "$(status "$WINDOWS_RESULT")"
-            printf 'Android arm64: %s\n' "$(status "$ANDROID_RESULT")"
-            printf 'Publish: %s\n' "$(status "$PUBLISH_RESULT")"
-            if [[ -n "${COMMIT:-}" ]]; then printf 'Source: %s\n' "$COMMIT"; fi
-            if [[ -n "${TAG:-}" ]]; then printf 'Tag: %s\n' "$TAG"; fi
-            if [[ -n "${RELEASE_URL:-}" ]]; then printf 'Release: %s\n' "$RELEASE_URL"; fi
-            printf 'Run: %s\n' "$RUN_URL"
-          } > message.txt
-          jq -n --arg chat_id "$CHAT_ID" --arg text "$(cat message.txt)" \
-            '{chat_id:$chat_id,text:$text,disable_web_page_preview:true}' > payload.json
-          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
-            -H 'Content-Type: application/json' --data-binary @payload.json >/dev/null
+          gh release download "$TAG" --repo "$GH_REPO" --dir assets \
+            --pattern 'Trove-*.apk' --pattern 'Trove-*.zip'
+          apk=$(find assets -maxdepth 1 -type f -name '*.apk' -print -quit)
+          zip=$(find assets -maxdepth 1 -type f -name '*.zip' -print -quit)
+          test -n "$apk" && test -n "$zip"
+          media=$(jq -nc \
+            --arg apk 'attach://apk' \
+            --arg zip 'attach://zip' \
+            '[{type:"document",media:$apk},{type:"document",media:$zip}]')
+          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup" \
+            -F "chat_id=$CHAT_ID" \
+            -F "media=$media" \
+            -F "apk=@$apk" \
+            -F "zip=@$zip" >/dev/null
