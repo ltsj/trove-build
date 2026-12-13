@@ -240,15 +240,12 @@ jobs:
           apk="dist/Trove-$VERSION-g$SHORT-android-arm64.apk"
           zip="dist/Trove-$VERSION-g$SHORT-windows-x64.zip"
           test -f "$apk" && test -f "$zip"
-          media=$(jq -nc \
-            --arg apk 'attach://apk' \
-            --arg zip 'attach://zip' \
-            '[{type:"document",media:$apk},{type:"document",media:$zip}]')
-          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup" \
+          curl -fsS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=$CHAT_ID" \
-            -F "media=$media" \
-            -F "apk=@$apk" \
-            -F "zip=@$zip" >/dev/null
+            -F "document=@$apk" >/dev/null
+          curl -fsS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+            -F "chat_id=$CHAT_ID" \
+            -F "document=@$zip" >/dev/null
           text=$(jq -nc \
             --arg title "Trove $VERSION (g$SHORT) · Release" \
             --arg titleZh "Trove $VERSION (g$SHORT) · 正式版" \
