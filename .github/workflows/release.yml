@@ -278,6 +278,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
+          VERSION: ${{ needs.prepare.outputs.version }}
+          SHORT: ${{ needs.prepare.outputs.short }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
         run: |
           set -euo pipefail
           : "${BOT_TOKEN:?Missing TELEGRAM_BOT_TOKEN}" "${CHAT_ID:?Missing TELEGRAM_CHAT_ID}"
@@ -295,3 +298,12 @@ jobs:
             -F "media=$media" \
             -F "apk=@$apk" \
             -F "zip=@$zip" >/dev/null
+          text=$(jq -nc \
+            --arg title "Trove $VERSION (g$SHORT) · Release" \
+            --arg titleZh "Trove $VERSION (g$SHORT) · 正式版" \
+            --arg commit "${COMMIT:0:7}" \
+            '<b>\($title)</b>\nCommit: \($commit)\nFiles: 1 APK, 1 ZIP\n\n<b>\($titleZh)</b>\n提交记录：\($commit)\n文件：1 个 APK、1 个 ZIP')
+          jq -n --arg chat_id "$CHAT_ID" --arg text "$text" \
+            '{chat_id:$chat_id,text:$text,parse_mode:"HTML",disable_web_page_preview:true}' > payload.json
+          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            -H 'Content-Type: application/json' --data-binary @payload.json >/dev/null
