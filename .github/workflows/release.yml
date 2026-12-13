@@ -240,16 +240,33 @@ jobs:
           apk="dist/Trove-$VERSION-g$SHORT-android-arm64.apk"
           zip="dist/Trove-$VERSION-g$SHORT-windows-x64.zip"
           test -f "$apk" && test -f "$zip"
-          curl -fsS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+          apk_response=$(curl -sS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=$CHAT_ID" \
-            -F "document=@$apk" >/dev/null
-          curl -fsS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
+            -F "document=@$apk")
+          apk_file_id=$(jq -r '.result.document.file_id' <<< "$apk_response")
+          apk_message_id=$(jq -r '.result.message_id' <<< "$apk_response")
+          test -n "$apk_file_id" && test -n "$apk_message_id"
+          zip_response=$(curl -sS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=$CHAT_ID" \
-            -F "document=@$zip" >/dev/null
+            -F "document=@$zip")
+          zip_file_id=$(jq -r '.result.document.file_id' <<< "$zip_response")
+          zip_message_id=$(jq -r '.result.message_id' <<< "$zip_response")
+          test -n "$zip_file_id" && test -n "$zip_message_id"
+          for message_id in "$apk_message_id" "$zip_message_id"; do
+            jq -n --arg chat_id "$CHAT_ID" --argjson message_id "$message_id" \
+              '{chat_id:$chat_id,message_id:$message_id}' > delete.json
+            curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/deleteMessage" \
+              -H 'Content-Type: application/json' --data-binary @delete.json >/dev/null
+          done
           text=$(printf '<b>%s</b>\nCommit: %s\nFiles: 1 APK, 1 ZIP\n\n<b>%s</b>\n提交记录：%s\n文件：1 个 APK、1 个 ZIP' \
             "Trove $VERSION (g$SHORT) · Release" "${COMMIT:0:7}" \
             "Trove $VERSION (g$SHORT) · 正式版" "${COMMIT:0:7}")
-          jq -n --arg chat_id "$CHAT_ID" --arg text "$text" \
-            '{chat_id:$chat_id,text:$text,parse_mode:"HTML",disable_web_page_preview:true}' > payload.json
-          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+          media=$(jq -nc \
+            --arg apk "$apk_file_id" \
+            --arg zip "$zip_file_id" \
+            --arg text "$text" \
+            '[{type:"document",media:$apk},{type:"document",media:$zip,caption:$text,parse_mode:"HTML"}]')
+          jq -n --arg chat_id "$CHAT_ID" --argjson media "$media" \
+            '{chat_id:$chat_id,media:$media}' > payload.json
+          curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMediaGroup" \
             -H 'Content-Type: application/json' --data-binary @payload.json >/dev/null
