@@ -258,7 +258,7 @@ jobs:
             curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/deleteMessage" \
               -H 'Content-Type: application/json' --data-binary @delete.json >/dev/null
           done
-          text=$(printf '<b>%s</b>\nCommit: %s\nFiles: 1 APK, 1 ZIP\n\n<b>%s</b>\n提交记录：%s\n文件：1 个 APK、1 个 ZIP' \
+          text=$(printf '<b>%s</b>\nCommit: %s\nFiles: 1 APK, 1 ZIP\n\n<b>%s</b>\n提交记录：%s\n文件：1 个 APK、1 个 ZIP\n#Trove' \
             "Trove $VERSION (g$SHORT) · Release" "${COMMIT:0:7}" \
             "Trove $VERSION (g$SHORT) · 正式版" "${COMMIT:0:7}")
           media=$(jq -nc \
