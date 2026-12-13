@@ -246,11 +246,9 @@ jobs:
           curl -fsS --max-time 180 -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendDocument" \
             -F "chat_id=$CHAT_ID" \
             -F "document=@$zip" >/dev/null
-          text=$(jq -nc \
-            --arg title "Trove $VERSION (g$SHORT) · Release" \
-            --arg titleZh "Trove $VERSION (g$SHORT) · 正式版" \
-            --arg commit "${COMMIT:0:7}" \
-            '<b>\($title)</b>\nCommit: \($commit)\nFiles: 1 APK, 1 ZIP\n\n<b>\($titleZh)</b>\n提交记录：\($commit)\n文件：1 个 APK、1 个 ZIP')
+          text=$(printf '<b>%s</b>\nCommit: %s\nFiles: 1 APK, 1 ZIP\n\n<b>%s</b>\n提交记录：%s\n文件：1 个 APK、1 个 ZIP' \
+            "Trove $VERSION (g$SHORT) · Release" "${COMMIT:0:7}" \
+            "Trove $VERSION (g$SHORT) · 正式版" "${COMMIT:0:7}")
           jq -n --arg chat_id "$CHAT_ID" --arg text "$text" \
             '{chat_id:$chat_id,text:$text,parse_mode:"HTML",disable_web_page_preview:true}' > payload.json
           curl -fsS -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
